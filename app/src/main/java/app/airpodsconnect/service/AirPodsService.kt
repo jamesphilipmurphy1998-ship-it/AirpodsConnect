@@ -10,6 +10,9 @@ import android.app.Service
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
+import app.airpodsconnect.ble.AapClient
+import app.airpodsconnect.ble.EarState
+import app.airpodsconnect.ui.FindBeeper
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
@@ -54,6 +57,41 @@ class AirPodsService : Service() {
     private var lastLidOpen = false
     private var popupPending = false
     private var lastConnectTry = 0L
+    private var lastConnectAt = 0L
+    private var wasBothInEar = false
+    private val aap = AapClient(this) { _, _ -> scope.launch { onEarChanged() } }
+
+    /** Both buds just went in: cap volume if freshly connected, then resume what the beep paused. */
+    private fun onEarChanged() {
+        val both = EarState.bothInEar
+        if (both && !wasBothInEar) {
+            Log.d(TAG, "both buds in ear")
+            if (SystemClock.elapsedRealtime() - lastConnectAt < JUST_CONNECTED_MS) {
+                VolumeGuard.capImmediately(this)
+            }
+            // Never resume while the loud beep is playing; only resume what the beep paused.
+            if (FindBeeper.pausedByBeep && !FindBeeper.active) {
+                FindBeeper.pausedByBeep = false
+                val am = getSystemService(android.media.AudioManager::class.java)
+                am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                Log.d(TAG, "resumed media paused by beep")
+            }
+        }
+        wasBothInEar = both
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startAapIfConnected() {
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        adapter.getProfileProxy(this, object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                proxy.connectedDevices.firstOrNull { isAirPodsName(it.name) }?.let { aap.start(scope, it) }
+                adapter.closeProfileProxy(profile, proxy)
+            }
+            override fun onServiceDisconnected(profile: Int) = Unit
+        }, BluetoothProfile.A2DP)
+    }
     
     /**
      * Paired AirPods connecting = lid opened; disconnecting = lid closed. Exact and fast, so these
@@ -68,12 +106,16 @@ class AirPodsService : Service() {
             if (i.action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) {
                 if (i.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_CONNECTED) {
                     Log.d(TAG, "A2DP connected -> cap volume")
+                    lastConnectAt = now
+                    aap.start(scope, d)
                     VolumeGuard.capOnConnect(this@AirPodsService)
                 }
                 return
             }
             if (i.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
                 Log.d(TAG, "ACL disconnected -> dismiss")
+                aap.stop()
+                wasBothInEar = false
                 overlay.dismiss()
                 return
             }
@@ -125,6 +167,7 @@ class AirPodsService : Service() {
                 }, Context.RECEIVER_EXPORTED,
             )
             startScan()
+            startAapIfConnected()
         }
         return START_STICKY
     }
@@ -277,6 +320,7 @@ class AirPodsService : Service() {
         private const val COOLDOWN_MS = 4_000L
         private const val SILENCE_MS = 6_000L
         private const val TAG = "AirPodsService"
+        private const val JUST_CONNECTED_MS = 60_000L
         private const val CONNECT_RETRY_MS = 8_000L
         private const val MIN_RSSI = -65        // roughly "held next to the phone"
 

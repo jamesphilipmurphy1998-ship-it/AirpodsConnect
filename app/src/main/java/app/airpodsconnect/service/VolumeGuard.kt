@@ -25,6 +25,11 @@ object VolumeGuard {
         }
     }
 
+    /** Cap right now (used before resuming playback into freshly worn AirPods). */
+    fun capImmediately(ctx: Context) {
+        if (Prefs.safeVolumeEnabled(ctx)) capNow(ctx.applicationContext)
+    }
+
     private fun capNow(ctx: Context) {
         if (FindBeeper.active) return // the user-confirmed loud beep is playing
         val am = ctx.getSystemService(AudioManager::class.java)

@@ -93,8 +93,7 @@ fun BeepCard(connected: Boolean) {
                         playing = null
                         if (!played) Toast.makeText(
                             ctx,
-                            "AirPods aren't the active audio output, so nothing was played. " +
-                                "Take them out of the case and connect them first.",
+                            "Nothing was played: the AirPods aren't the active audio output, or a bud is in an ear.",
                             Toast.LENGTH_LONG,
                         ).show()
                     }

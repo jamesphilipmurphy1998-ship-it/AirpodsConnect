@@ -34,6 +34,9 @@ object FindBeeper {
     /** True only while the user-confirmed loud beep is playing. */
     @Volatile var active = false
 
+    /** True if the beep paused something that was playing, so it can be resumed when worn. */
+    @Volatile var pausedByBeep = false
+
     fun bluetoothAudioConnected(ctx: Context): Boolean {
         val am = ctx.getSystemService(AudioManager::class.java)
         return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
@@ -50,6 +53,8 @@ object FindBeeper {
         val bt = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
             it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
         } ?: return@withContext false
+        // If ear detection is live and says a bud is in an ear, never play.
+        if (app.airpodsconnect.ble.EarState.anyInEar) return@withContext false
 
         val bursts = listOf(burst(2093.0, side), burst(2637.0, side)) // alternating two-tone chirp
         val format = AudioFormat.Builder()
@@ -85,6 +90,7 @@ object FindBeeper {
             // Route confirmed, so the beep will happen: stop anything else that is playing. Taking
             // exclusive audio focus makes well-behaved apps pause, and the explicit media PAUSE key
             // makes them stay paused (not auto-resume) after the beep ends.
+            val wasPlaying = am.isMusicActive
             focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -97,6 +103,7 @@ object FindBeeper {
                 .also { am.requestAudioFocus(it) }
             am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
             am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
+            if (wasPlaying) pausedByBeep = true
             // Remember the real volume on disk first so it can be restored even if we get killed.
             Prefs.setBeepRestoreVolume(ctx, oldVolume)
             active = true
