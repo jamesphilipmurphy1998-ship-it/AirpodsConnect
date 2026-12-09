@@ -7,7 +7,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.util.Log
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -40,6 +44,27 @@ class AirPodsService : Service() {
     private var lastSeen = 0L
     private var lastPopup = 0L
     private var lastNotifUpdate = 0L
+    private var latest: AirPodsState? = null
+    private var forcePopup = false
+
+    /** Fires the moment a paired AirPods connects (lid opened) - exact, no guessing. */
+    private val aclReceiver = object : BroadcastReceiver() {
+        @SuppressLint("MissingPermission")
+        override fun onReceive(c: Context, i: Intent) {
+            val d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+            if (d.bondState != BluetoothDevice.BOND_BONDED || !isAirPodsName(d.name)) return
+            val now = SystemClock.elapsedRealtime()
+            Log.d(TAG, "ACL connected: paired AirPods")
+            if (now - lastPopup < COOLDOWN_MS) return
+            val s = latest
+            if (s != null && now - s.seenAtMillis < RECENT_MS) {
+                lastPopup = now
+                showPopup(s)
+            } else {
+                forcePopup = true // show on the very next advert, which carries the battery data
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -63,7 +88,12 @@ class AirPodsService : Service() {
             serviceNotification(null),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
         )
-        if (scanJob == null) startScan()
+        if (scanJob == null) {
+            registerReceiver(
+                aclReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED), Context.RECEIVER_EXPORTED,
+            )
+            startScan()
+        }
         return START_STICKY
     }
 
@@ -78,6 +108,10 @@ class AirPodsService : Service() {
     }
 
     private fun onAirPods(s: AirPodsState) {
+        Log.d(TAG, "advert model=${"%04X".format(s.model.id)} ${s.model} rssi=${s.rssi} addr=${s.address}")
+        // Only react if the user actually has AirPods of this kind paired.
+        if (!matchesPaired(s)) return
+        latest = s
         val now = SystemClock.elapsedRealtime()
         val wasQuiet = now - lastSeen > QUIET_MS
         lastSeen = now
@@ -88,10 +122,32 @@ class AirPodsService : Service() {
         }
 
         val close = s.rssi >= MIN_RSSI
-        if (close && wasQuiet && now - lastPopup > COOLDOWN_MS) {
+        if ((forcePopup || (close && wasQuiet)) && now - lastPopup > COOLDOWN_MS) {
+            forcePopup = false
             lastPopup = now
             showPopup(s)
         }
+    }
+
+    private fun isAirPodsName(name: String?) = name?.contains("airpods", ignoreCase = true) == true
+
+    private fun family(name: String): String = when {
+        name.contains("max", ignoreCase = true) -> "max"
+        name.contains("pro", ignoreCase = true) -> "pro"
+        else -> "base"
+    }
+
+    /**
+     * BLE adverts use rotating private addresses Android can't tie to the bonded device, so match
+     * on "something AirPods-like is paired and this advert is the same family".
+     */
+    @SuppressLint("MissingPermission")
+    private fun matchesPaired(s: AirPodsState): Boolean {
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return false
+        val paired = adapter.bondedDevices.orEmpty().mapNotNull { it.name }.filter(::isAirPodsName)
+        if (paired.isEmpty()) return false
+        val fam = s.model.family ?: return true
+        return paired.any { family(it) == fam }
     }
 
     private fun showPopup(s: AirPodsState) {
@@ -138,6 +194,7 @@ class AirPodsService : Service() {
     ).all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(aclReceiver) }
         overlay.dismiss()
         scope.cancel()
         super.onDestroy()
@@ -150,8 +207,10 @@ class AirPodsService : Service() {
         private const val CH_POPUP = "popup"
         private const val NOTIF_ID = 1
         private const val POPUP_ID = 2
-        private const val QUIET_MS = 10_000L   // no advert for this long => lid was closed
-        private const val COOLDOWN_MS = 20_000L
+        private const val QUIET_MS = 3_000L    // no advert for this long => lid was closed
+        private const val COOLDOWN_MS = 4_000L
+        private const val RECENT_MS = 5_000L
+        private const val TAG = "AirPodsService"
         private const val MIN_RSSI = -65        // roughly "held next to the phone"
 
         fun start(ctx: Context) =

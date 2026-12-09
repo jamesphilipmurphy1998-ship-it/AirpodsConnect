@@ -12,9 +12,19 @@ enum class AirPodsModel(val id: Int, val label: String) {
     AIRPODS_PRO(0x0E20, "AirPods Pro"),
     AIRPODS_PRO_2(0x1420, "AirPods Pro 2"),
     AIRPODS_PRO_2_USBC(0x2420, "AirPods Pro 2 (USB-C)"),
+    AIRPODS_PRO_3(0x2720, "AirPods Pro 3"),
     AIRPODS_MAX(0x0A20, "AirPods Max"),
     AIRPODS_MAX_USBC(0x1F20, "AirPods Max (USB-C)"),
     UNKNOWN(-1, "AirPods");
+
+    /** Rough family used to match an advert against a paired device's name. */
+    val family: String?
+        get() = when (this) {
+            UNKNOWN -> null
+            AIRPODS_MAX, AIRPODS_MAX_USBC -> "max"
+            AIRPODS_PRO, AIRPODS_PRO_2, AIRPODS_PRO_2_USBC, AIRPODS_PRO_3 -> "pro"
+            else -> "base"
+        }
 
     companion object {
         fun fromId(id: Int): AirPodsModel = entries.firstOrNull { it.id == id } ?: UNKNOWN

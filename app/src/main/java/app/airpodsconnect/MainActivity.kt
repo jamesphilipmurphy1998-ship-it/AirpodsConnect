@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Prefs.popupEnabled(this)) runCatching { AirPodsService.start(this) }
         setContent {
             AppTheme {
                 AirPodsScreen(vm)
