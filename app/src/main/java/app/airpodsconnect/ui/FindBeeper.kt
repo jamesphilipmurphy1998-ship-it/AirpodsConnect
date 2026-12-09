@@ -35,11 +35,15 @@ object FindBeeper {
         }
     }
 
-    /** Plays until cancelled or [maxSeconds] elapses. Cancel the calling coroutine to stop. */
-    suspend fun play(ctx: Context, side: BeepSide, maxSeconds: Int = 30) = withContext(Dispatchers.Default) {
+    /**
+     * Plays until cancelled or [maxSeconds] elapses. Returns false (without any loud sound) if the
+     * tone could not be routed to the AirPods, so it never blasts from the phone's own speaker.
+     */
+    suspend fun play(ctx: Context, side: BeepSide, maxSeconds: Int = 30): Boolean = withContext(Dispatchers.Default) {
         val am = ctx.getSystemService(AudioManager::class.java)
-        val oldVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+        val bt = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+        } ?: return@withContext false
 
         val bursts = listOf(burst(2093.0, side), burst(2637.0, side)) // alternating two-tone chirp
         val format = AudioFormat.Builder()
@@ -59,18 +63,32 @@ object FindBeeper {
                 AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT) * 2,
             )
             .build()
+        track.setPreferredDevice(bt)
+        val oldVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        var raised = false
         try {
+            // Start silent and confirm the route before raising the volume.
+            track.setVolume(0f)
             track.play()
+            track.write(ShortArray(RATE / 5 * 2), 0, RATE / 5 * 2)
+            val routed = track.routedDevice?.type
+            if (routed != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && routed != AudioDeviceInfo.TYPE_BLE_HEADSET) {
+                return@withContext false
+            }
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+            raised = true
+            track.setVolume(1f)
             val end = System.currentTimeMillis() + maxSeconds * 1000L
             var i = 0
             while (isActive && System.currentTimeMillis() < end) {
                 val b = bursts[i++ % bursts.size]
                 track.write(b, 0, b.size) // blocking write paces the loop
             }
+            true
         } finally {
             runCatching { track.stop() }
             track.release()
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, oldVolume, 0)
+            if (raised) am.setStreamVolume(AudioManager.STREAM_MUSIC, oldVolume, 0)
         }
     }
 
@@ -90,11 +108,12 @@ object FindBeeper {
     }
 }
 
-fun CoroutineScope.launchBeep(ctx: Context, side: BeepSide, onDone: () -> Unit): Job =
+fun CoroutineScope.launchBeep(ctx: Context, side: BeepSide, onDone: (played: Boolean) -> Unit): Job =
     launch {
+        var played = false
         try {
-            FindBeeper.play(ctx, side)
+            played = FindBeeper.play(ctx, side)
         } finally {
-            onDone()
+            onDone(played)
         }
     }

@@ -90,7 +90,15 @@ fun BeepCard() {
                 TextButton(onClick = {
                     confirm = null
                     playing = side
-                    job = scope.launchBeep(ctx, side) { playing = null }
+                    job = scope.launchBeep(ctx, side) { played ->
+                        playing = null
+                        if (!played) Toast.makeText(
+                            ctx,
+                            "AirPods aren't the active audio output, so nothing was played. " +
+                                "Take them out of the case and connect them first.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
                 }) { Text("Play") }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
