@@ -71,7 +71,7 @@ class AirPodsService : Service() {
     }
 
     /**
-     * Ear detection: pause when both buds come out; when both are back in, cap the volume if the
+     * Ear detection: pause as soon as either bud comes out; when both are back in, cap the volume if the
      * AirPods only just connected, then resume whatever we paused (the ear pause or the beep's
      * pause). Never resumes while the loud beep is playing.
      */
@@ -81,8 +81,8 @@ class AirPodsService : Service() {
         val both = EarState.bothInEar
         val am = getSystemService(android.media.AudioManager::class.java)
 
-        if (!any && wasAnyInEar && !FindBeeper.active && am.isMusicActive) {
-            Log.d(TAG, "both buds out -> pause")
+        if (!both && wasBothInEar && !FindBeeper.active && am.isMusicActive) {
+            Log.d(TAG, "a bud removed -> pause")
             pausedByEar = true
             mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
         }
