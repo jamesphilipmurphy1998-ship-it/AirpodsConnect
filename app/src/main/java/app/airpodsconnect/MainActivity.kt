@@ -42,6 +42,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import app.airpodsconnect.service.AirPodsService
 import app.airpodsconnect.service.Prefs
+import app.airpodsconnect.service.VolumeGuard
+import app.airpodsconnect.ui.SafeVolumeCard
 import app.airpodsconnect.ui.AppTheme
 import app.airpodsconnect.ui.BeepCard
 import app.airpodsconnect.ui.ConnectAndFindMyCard
@@ -62,7 +64,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Prefs.popupEnabled(this)) runCatching { AirPodsService.start(this) }
+        VolumeGuard.restoreAfterCrash(this)
+        if (Prefs.serviceWanted(this)) runCatching { AirPodsService.start(this) }
         setContent {
             AppTheme {
                 AirPodsScreen(vm)
@@ -129,6 +132,7 @@ private fun AirPodsScreen(vm: AirPodsViewModel) {
 
                 else -> {
                     PopupCard()
+                    SafeVolumeCard()
                     val connected = ui.pairedAirPods.any { it.connected }
                     ConnectAndFindMyCard(connected)
                     FinderCard(ui.rssiRecent)
@@ -238,7 +242,7 @@ private fun PopupCard() {
                             ) != PackageManager.PERMISSION_GRANTED
                         ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         else begin()
-                    } else AirPodsService.stop(ctx)
+                    } else if (!Prefs.serviceWanted(ctx)) AirPodsService.stop(ctx)
                 })
             }
             Text(

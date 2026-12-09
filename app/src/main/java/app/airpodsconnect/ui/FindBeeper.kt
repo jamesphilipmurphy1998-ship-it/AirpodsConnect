@@ -1,6 +1,7 @@
 package app.airpodsconnect.ui
 
 import android.content.Context
+import app.airpodsconnect.service.Prefs
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -27,6 +28,9 @@ enum class BeepSide { LEFT, RIGHT, BOTH }
  */
 object FindBeeper {
     private const val RATE = 44_100
+
+    /** True only while the user-confirmed loud beep is playing. */
+    @Volatile var active = false
 
     fun bluetoothAudioConnected(ctx: Context): Boolean {
         val am = ctx.getSystemService(AudioManager::class.java)
@@ -75,6 +79,9 @@ object FindBeeper {
             if (routed != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && routed != AudioDeviceInfo.TYPE_BLE_HEADSET) {
                 return@withContext false
             }
+            // Remember the real volume on disk first so it can be restored even if we get killed.
+            Prefs.setBeepRestoreVolume(ctx, oldVolume)
+            active = true
             am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
             raised = true
             track.setVolume(1f)
@@ -88,7 +95,11 @@ object FindBeeper {
         } finally {
             runCatching { track.stop() }
             track.release()
-            if (raised) am.setStreamVolume(AudioManager.STREAM_MUSIC, oldVolume, 0)
+            if (raised) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, oldVolume, 0)
+                Prefs.setBeepRestoreVolume(ctx, -1)
+            }
+            active = false
         }
     }
 

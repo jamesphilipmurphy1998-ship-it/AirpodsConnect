@@ -7,7 +7,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
@@ -63,12 +65,21 @@ class AirPodsService : Service() {
             val d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
             if (d.bondState != BluetoothDevice.BOND_BONDED || !isAirPodsName(d.name)) return
             val now = SystemClock.elapsedRealtime()
+            if (i.action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) {
+                if (i.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_CONNECTED) {
+                    Log.d(TAG, "A2DP connected -> cap volume")
+                    VolumeGuard.capOnConnect(this@AirPodsService)
+                }
+                return
+            }
             if (i.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
                 Log.d(TAG, "ACL disconnected -> dismiss")
                 overlay.dismiss()
                 return
             }
             Log.d(TAG, "ACL connected -> popup")
+            VolumeGuard.capOnConnect(this@AirPodsService)
+            if (!Prefs.popupEnabled(this@AirPodsService)) return
             lastSeen = now
             if (now - lastPopup < COOLDOWN_MS) return
             lastPopup = now
@@ -99,6 +110,7 @@ class AirPodsService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        VolumeGuard.restoreAfterCrash(this)
         startForeground(
             NOTIF_ID,
             serviceNotification(null),
@@ -109,6 +121,7 @@ class AirPodsService : Service() {
                 aclReceiver, IntentFilter().apply {
                     addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
                     addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                    addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
                 }, Context.RECEIVER_EXPORTED,
             )
             startScan()
@@ -202,6 +215,7 @@ class AirPodsService : Service() {
     }
 
     private fun showPopup(s: AirPodsState) {
+        if (!Prefs.popupEnabled(this)) return
         Log.d(TAG, "showPopup called (overlay=${Settings.canDrawOverlays(this)})")
         if (Settings.canDrawOverlays(this)) {
             overlay.show(s)

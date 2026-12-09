@@ -186,3 +186,35 @@ fun ConnectAndFindMyCard(connected: Boolean) {
         }
     }
 }
+
+/** Caps media volume to 25% whenever the AirPods connect. On by default. */
+@Composable
+fun SafeVolumeCard() {
+    val ctx = LocalContext.current
+    var enabled by remember { mutableStateOf(app.airpodsconnect.service.Prefs.safeVolumeEnabled(ctx)) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Text("Safe volume (25%)", style = MaterialTheme.typography.titleMedium)
+                androidx.compose.material3.Switch(checked = enabled, onCheckedChange = { on ->
+                    enabled = on
+                    app.airpodsconnect.service.Prefs.setSafeVolumeEnabled(ctx, on)
+                    if (on) app.airpodsconnect.service.AirPodsService.start(ctx)
+                    else if (!app.airpodsconnect.service.Prefs.serviceWanted(ctx)) {
+                        app.airpodsconnect.service.AirPodsService.stop(ctx)
+                    }
+                })
+            }
+            Text(
+                "Every time your AirPods connect, media volume is lowered to 25% if it is higher, so " +
+                    "sound never starts loud in your ears. It applies to both buds together, because " +
+                    "Android has a single volume for the connection. It never raises your volume.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
