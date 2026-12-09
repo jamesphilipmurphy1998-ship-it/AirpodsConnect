@@ -7,6 +7,7 @@ Android app (Kotlin + Jetpack Compose) for using AirPods with a Pixel 9a.
 - Scans for Apple's BLE "proximity pairing" advertisements and shows **left / right / case battery**, charging state and signal strength.
 - Lists paired AirPods and whether they're currently connected (A2DP).
 - Shortcuts to the system Bluetooth settings for pairing / connecting.
+- Finder: live warmer/colder signal meter, plus a loud locator tone (left / right / both) through connected AirPods. The case chime and Apple's real "Play Sound" go through Find My and can't be triggered from Android.
 - Optional background service: when you open the case near the phone, an Apple-style card pops up over any app (needs notification + "Display over other apps" permissions).
 
 ## Limitations

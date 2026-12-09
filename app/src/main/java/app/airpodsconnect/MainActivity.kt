@@ -43,6 +43,8 @@ import androidx.compose.material3.TextButton
 import app.airpodsconnect.service.AirPodsService
 import app.airpodsconnect.service.Prefs
 import app.airpodsconnect.ui.AppTheme
+import app.airpodsconnect.ui.BeepCard
+import app.airpodsconnect.ui.FinderCard
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -126,6 +128,8 @@ private fun AirPodsScreen(vm: AirPodsViewModel) {
 
                 else -> {
                     PopupCard()
+                    FinderCard(ui.rssiRecent)
+                    BeepCard()
                     StatusCard(ui)
                     PairedCard(ui)
                     OutlinedButton(

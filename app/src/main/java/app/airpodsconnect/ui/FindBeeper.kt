@@ -1,0 +1,100 @@
+package app.airpodsconnect.ui
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+
+enum class BeepSide { LEFT, RIGHT, BOTH }
+
+/**
+ * Loud locator tone played through the AirPods over normal Bluetooth audio.
+ *
+ * Apple's real "Play Sound" (and the case chime) goes through the Find My network and can't be
+ * triggered from Android, so this only works while the buds are powered, out of the case and
+ * connected to the phone as an audio device. It is very loud: it maxes the media volume while
+ * playing and restores it afterwards.
+ */
+object FindBeeper {
+    private const val RATE = 44_100
+
+    fun bluetoothAudioConnected(ctx: Context): Boolean {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+        }
+    }
+
+    /** Plays until cancelled or [maxSeconds] elapses. Cancel the calling coroutine to stop. */
+    suspend fun play(ctx: Context, side: BeepSide, maxSeconds: Int = 30) = withContext(Dispatchers.Default) {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        val oldVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+
+        val bursts = listOf(burst(2093.0, side), burst(2637.0, side)) // alternating two-tone chirp
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(RATE)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+            .build()
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(
+                AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT) * 2,
+            )
+            .build()
+        try {
+            track.play()
+            val end = System.currentTimeMillis() + maxSeconds * 1000L
+            var i = 0
+            while (isActive && System.currentTimeMillis() < end) {
+                val b = bursts[i++ % bursts.size]
+                track.write(b, 0, b.size) // blocking write paces the loop
+            }
+        } finally {
+            runCatching { track.stop() }
+            track.release()
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, oldVolume, 0)
+        }
+    }
+
+    /** 180 ms tone + 120 ms gap, interleaved stereo, silent on the side(s) not requested. */
+    private fun burst(freq: Double, side: BeepSide): ShortArray {
+        val toneFrames = RATE * 180 / 1000
+        val gapFrames = RATE * 120 / 1000
+        val out = ShortArray((toneFrames + gapFrames) * 2)
+        val fade = RATE * 10 / 1000
+        for (i in 0 until toneFrames) {
+            val env = minOf(1.0, i / fade.toDouble(), (toneFrames - i) / fade.toDouble())
+            val v = (sin(2 * PI * freq * i / RATE) * env * 0.95 * Short.MAX_VALUE).toInt().toShort()
+            if (side != BeepSide.RIGHT) out[2 * i] = v
+            if (side != BeepSide.LEFT) out[2 * i + 1] = v
+        }
+        return out
+    }
+}
+
+fun CoroutineScope.launchBeep(ctx: Context, side: BeepSide, onDone: () -> Unit): Job =
+    launch {
+        try {
+            FindBeeper.play(ctx, side)
+        } finally {
+            onDone()
+        }
+    }

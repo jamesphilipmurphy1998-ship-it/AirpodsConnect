@@ -26,6 +26,8 @@ data class UiState(
     val bluetoothEnabled: Boolean = true,
     val scanning: Boolean = false,
     val airPods: AirPodsState? = null,
+    /** Last few advert signal strengths (dBm), newest last. Drives the finder. */
+    val rssiRecent: List<Int> = emptyList(),
     val pairedAirPods: List<PairedDevice> = emptyList(),
     val error: String? = null,
 )
@@ -66,7 +68,7 @@ class AirPodsViewModel(app: Application) : AndroidViewModel(app) {
                     delay(2_000)
                     val seen = _state.value.airPods?.seenAtMillis ?: continue
                     if (SystemClock.elapsedRealtime() - seen > STALE_MS) {
-                        _state.update { it.copy(airPods = null) }
+                        _state.update { it.copy(airPods = null, rssiRecent = emptyList()) }
                     }
                 }
             }
@@ -74,13 +76,14 @@ class AirPodsViewModel(app: Application) : AndroidViewModel(app) {
                 .catch { e -> _state.update { it.copy(error = e.message, scanning = false) } }
                 .collect { found ->
                     _state.update { cur ->
+                        val base = cur.copy(rssiRecent = (cur.rssiRecent + found.rssi).takeLast(6))
                         // Keep the strongest (closest) pair when several are in range.
                         val keep = cur.airPods
                         val replace = keep == null ||
                             keep.address == found.address ||
                             found.rssi > keep.rssi ||
                             SystemClock.elapsedRealtime() - keep.seenAtMillis > STALE_MS
-                        if (replace) cur.copy(airPods = found) else cur
+                        if (replace) base.copy(airPods = found) else base
                     }
                 }
         }
