@@ -64,6 +64,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Dark status/navigation bar icons so they stay visible on the white theme.
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         VolumeGuard.restoreAfterCrash(this)
         if (Prefs.serviceWanted(this)) runCatching { AirPodsService.start(this) }
         setContent {
