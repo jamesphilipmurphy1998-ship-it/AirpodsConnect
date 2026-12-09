@@ -1,5 +1,7 @@
 # AirPods Connect
 
+> **Note:** Development of this app continues inside [OpenNaNoor](https://github.com/jamesphilipmurphy1998-ship-it/OpenNaNoor) (Settings > AirPods). This standalone version is no longer updated.
+
 Android app (Kotlin + Jetpack Compose) for using AirPods with a Pixel 9a.
 
 ## What it does
