@@ -6,11 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
@@ -22,6 +18,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.airpodsconnect.ble.AirPodsState
+import app.airpodsconnect.ui.AppTheme
 import app.airpodsconnect.ui.PodsPopup
 
 /** Draws the AirPods card in a window over other apps (needs "Display over other apps"). */
@@ -40,9 +37,7 @@ class AirPodsOverlay(private val context: Context) {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
-                val scheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context)
-                else dynamicLightColorScheme(context)
-                MaterialTheme(colorScheme = scheme) {
+                AppTheme {
                     PodsPopup(state, Modifier.clickable { dismiss() })
                 }
             }

@@ -27,8 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -38,13 +36,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material3.Switch
 import androidx.compose.ui.Alignment
 import android.net.Uri
+import android.content.Context
+import android.os.PowerManager
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import app.airpodsconnect.service.AirPodsService
 import app.airpodsconnect.service.Prefs
+import app.airpodsconnect.ui.AppTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -58,11 +60,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            val dark = isSystemInDarkTheme()
-            val ctx = LocalContext.current
-            MaterialTheme(
-                colorScheme = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx),
-            ) {
+            AppTheme {
                 AirPodsScreen(vm)
             }
         }
@@ -144,22 +142,75 @@ private fun AirPodsScreen(vm: AirPodsViewModel) {
     }
 }
 
+private enum class Step { NONE, OVERLAY, BATTERY }
+
+private fun needsOverlay(ctx: Context) = !Settings.canDrawOverlays(ctx)
+private fun needsBattery(ctx: Context) =
+    !ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+
 @Composable
 private fun PopupCard() {
     val ctx = LocalContext.current
     var enabled by remember { mutableStateOf(Prefs.popupEnabled(ctx)) }
-    var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) overlayOk = Settings.canDrawOverlays(ctx)
-        }
-        lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    var step by remember { mutableStateOf(Step.NONE) }
+
+    fun firstNeeded(from: Step): Step = when {
+        from <= Step.OVERLAY && needsOverlay(ctx) && from == Step.OVERLAY -> Step.OVERLAY
+        from <= Step.BATTERY && needsBattery(ctx) -> Step.BATTERY
+        else -> Step.NONE
     }
+    fun begin() { step = if (needsOverlay(ctx)) Step.OVERLAY else firstNeeded(Step.BATTERY) }
+    fun after(current: Step) { step = if (current == Step.OVERLAY) firstNeeded(Step.BATTERY) else Step.NONE }
+
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { /* service still works without it, notification is just hidden */ }
+    ) { begin() } // service still works without it; continue the setup either way
+
+    if (step == Step.OVERLAY) {
+        AlertDialog(
+            onDismissRequest = { after(Step.OVERLAY) },
+            title = { Text("Show the card over other apps") },
+            text = {
+                Text(
+                    "To pop up when you open your AirPods case, Android needs “Display over other apps” " +
+                        "turned on for this app. Without it you'll only get a notification.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")),
+                    )
+                    after(Step.OVERLAY)
+                }) { Text("Open settings") }
+            },
+            dismissButton = { TextButton(onClick = { after(Step.OVERLAY) }) { Text("Not now") } },
+        )
+    }
+    if (step == Step.BATTERY) {
+        AlertDialog(
+            onDismissRequest = { after(Step.BATTERY) },
+            title = { Text("Keep it running in the background") },
+            text = {
+                Text(
+                    "Android may stop background apps to save battery, which would stop the popup. " +
+                        "Allow this app to run unrestricted so it keeps watching for your AirPods.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    ctx.startActivity(
+                        Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:${ctx.packageName}"),
+                        ),
+                    )
+                    after(Step.BATTERY)
+                }) { Text("Allow") }
+            },
+            dismissButton = { TextButton(onClick = { after(Step.BATTERY) }) { Text("Not now") } },
+        )
+    }
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,26 +224,19 @@ private fun PopupCard() {
                     enabled = on
                     Prefs.setPopupEnabled(ctx, on)
                     if (on) {
+                        AirPodsService.start(ctx)
                         if (ContextCompat.checkSelfPermission(
                                 ctx, Manifest.permission.POST_NOTIFICATIONS,
                             ) != PackageManager.PERMISSION_GRANTED
                         ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        AirPodsService.start(ctx)
+                        else begin()
                     } else AirPodsService.stop(ctx)
                 })
             }
-            if (!overlayOk) {
-                Text(
-                    "Allow “Display over other apps” so the card can appear on top of any app. " +
-                        "Without it you get a notification instead.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                OutlinedButton(onClick = {
-                    ctx.startActivity(
-                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")),
-                    )
-                }) { Text("Allow display over other apps") }
-            }
+            Text(
+                "Shows your AirPods' battery over any app when you open the case nearby.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }
