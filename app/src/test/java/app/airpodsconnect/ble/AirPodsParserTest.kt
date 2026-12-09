@@ -55,4 +55,13 @@ class AirPodsParserTest {
         assertNull(AirPodsParser.parse(byteArrayOf(0x10, 0x05, 0, 0, 0, 0, 0, 0, 0, 0), -50, "x", 0))
         assertNull(AirPodsParser.parse(byteArrayOf(0x07, 0x19), -50, "x", 0))
     }
+
+    @Test
+    fun lidBit() {
+        fun adv(b8: Int) = byteArrayOf(0x07, 0x19, 0x01, 0x27, 0x20, 0x25, 0x54, 0xB1.toByte(), b8.toByte(), 0)
+        val open = AirPodsParser.parse(adv(0x52), -40, "x", 0)!!
+        assertTrue(open.lidOpen); assertEquals(2, open.lidCounter)
+        val closed = AirPodsParser.parse(adv(0x5A), -40, "x", 0)!!
+        assertFalse(closed.lidOpen); assertEquals(2, closed.lidCounter)
+    }
 }

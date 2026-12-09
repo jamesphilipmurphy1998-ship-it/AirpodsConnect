@@ -64,6 +64,7 @@ class AirPodsOverlay(private val context: Context) {
         ).apply { gravity = Gravity.BOTTOM }
         wm.addView(v, lp)
         view = v
+        android.util.Log.d("AirPodsService", "overlay added to window")
         handler.postDelayed({ dismiss() }, durationMs)
     }
 

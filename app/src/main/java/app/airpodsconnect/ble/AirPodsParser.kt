@@ -39,6 +39,11 @@ data class AirPodsState(
     val case: PodBattery,
     val rssi: Int,
     val seenAtMillis: Long,
+    val raw: String = "",
+    /** Lid bit from the advert: byte 8, 0x08 set = closed. */
+    val lidOpen: Boolean = true,
+    /** Low 3 bits of byte 8 increment each time the lid is opened. */
+    val lidCounter: Int = 0,
 )
 
 /**
@@ -83,6 +88,9 @@ object AirPodsParser {
             case = case,
             rssi = rssi,
             seenAtMillis = nowMillis,
+            raw = data.joinToString("") { "%02x".format(it) },
+            lidOpen = (data[8].u() and 0x08) == 0,
+            lidCounter = data[8].u() and 0x07,
         )
     }
 

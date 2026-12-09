@@ -48,6 +48,8 @@ class AirPodsService : Service() {
     private var lastPopup = 0L
     private var lastNotifUpdate = 0L
     private var latest: AirPodsState? = null
+    private var lastLidOpen = false
+    private var popupPending = false
     
     /**
      * Paired AirPods connecting = lid opened; disconnecting = lid closed. Exact and fast, so these
@@ -108,7 +110,6 @@ class AirPodsService : Service() {
                 }, Context.RECEIVER_EXPORTED,
             )
             startScan()
-            startWatchdog()
         }
         return START_STICKY
     }
@@ -136,12 +137,11 @@ class AirPodsService : Service() {
     }
 
     private fun onAirPods(s: AirPodsState) {
-        Log.d(TAG, "advert model=${"%04X".format(s.model.id)} ${s.model} rssi=${s.rssi} addr=${s.address}")
+        Log.d(TAG, "advert model=${"%04X".format(s.model.id)} ${s.model} rssi=${s.rssi} addr=${s.address} raw=${s.raw}")
         // Only react if the user actually has AirPods of this kind paired.
-        if (!matchesPaired(s)) return
+        if (!matchesPaired(s)) { Log.d(TAG, "  ignored: no matching paired AirPods"); return }
         latest = s
         val now = SystemClock.elapsedRealtime()
-        val wasQuiet = now - lastSeen > QUIET_MS
         lastSeen = now
 
         if (now - lastNotifUpdate > 5_000) {
@@ -150,11 +150,25 @@ class AirPodsService : Service() {
         }
 
         val close = s.rssi >= MIN_RSSI
-        if (overlay.isShowing) {
-            overlay.update(s)
-        } else if (close && wasQuiet && now - lastPopup > COOLDOWN_MS) {
-            lastPopup = now
-            showPopup(s)
+        Log.d(TAG, "  lidOpen=${s.lidOpen} close=$close showing=${overlay.isShowing}")
+
+        if (!s.lidOpen) {
+            overlay.dismiss()
+            lastLidOpen = false
+            popupPending = false
+        } else {
+            // A lid-open episode wants exactly one popup; keep it pending until a close-enough
+            // advert arrives (the first one can be a weak reading).
+            if (!lastLidOpen) popupPending = true
+            lastLidOpen = true
+            if (overlay.isShowing) {
+                overlay.update(s)
+                popupPending = false
+            } else if (popupPending && close && now - lastPopup > COOLDOWN_MS) {
+                popupPending = false
+                lastPopup = now
+                showPopup(s)
+            }
         }
     }
 
@@ -180,6 +194,7 @@ class AirPodsService : Service() {
     }
 
     private fun showPopup(s: AirPodsState) {
+        Log.d(TAG, "showPopup called (overlay=${Settings.canDrawOverlays(this)})")
         if (Settings.canDrawOverlays(this)) {
             overlay.show(s)
         } else {
