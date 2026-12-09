@@ -26,3 +26,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Min SDK 31 (Android 12). Runtime permissions: `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`.
+
+## Ear detection (needs a native workaround)
+
+The app opens Apple's private AirPods control channel (L2CAP PSM 0x1001) for live in-ear reports. Android hides the socket constructor from apps, so `app/src/main/cpp/hiddenapi.cpp` asks ART for a hidden-API exemption at load. This may stop working in a future Android update; if it does, ear-based features switch off and the rest of the app is unaffected.
+
+- Both buds out: pauses playing media. Both buds in: resumes what was paused (never during the loud beep), after applying the 25% volume cap if the AirPods connected in the last minute.
+- The loud finder beep refuses to play while a bud is in an ear.

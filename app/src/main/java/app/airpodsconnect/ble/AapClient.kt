@@ -79,6 +79,7 @@ class AapClient(private val ctx: Context, private val onEar: (a: Int, b: Int) ->
         while (true) {
             val n = input.read(buf)
             if (n < 0) break
+            Log.d(TAG, "packet(${n}): " + buf.take(minOf(n, 16)).joinToString(" ") { "%02X".format(it) })
             // Packets look like: 04 00 04 00 <opcode> 00 <data...>; ear detection opcode is 0x06.
             if (n >= 8 && buf[0] == 0x04.toByte() && buf[1] == 0x00.toByte() &&
                 buf[2] == 0x04.toByte() && buf[3] == 0x00.toByte() && buf[4] == 0x06.toByte()
@@ -93,7 +94,18 @@ class AapClient(private val ctx: Context, private val onEar: (a: Int, b: Int) ->
         }
     }
 
+    /** Loading the native library applies the hidden-API exemption (see hiddenapi.cpp). */
+    private fun exemptBluetoothSocket(): Boolean = try {
+        System.loadLibrary("hiddenapi")
+        Log.d(TAG, "native hidden-API exemption loaded")
+        true
+    } catch (e: Throwable) {
+        Log.d(TAG, "native exemption failed: $e")
+        false
+    }
+
     private fun createL2capSocket(adapter: BluetoothAdapter, device: BluetoothDevice, psm: Int): BluetoothSocket {
+        exemptBluetoothSocket()
         val type = 3 // BluetoothSocket.TYPE_L2CAP
         val uuid = ParcelUuid.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a")
         val specs = listOf(
@@ -104,6 +116,11 @@ class AapClient(private val ctx: Context, private val onEar: (a: Int, b: Int) ->
             arrayOf<Any>(type, true, true, device, psm, uuid),
         )
         var last: Throwable? = null
+        Log.d(TAG, "BluetoothSocket constructors: " + runCatching {
+            BluetoothSocket::class.java.declaredConstructors.joinToString(" | ") { c ->
+                c.parameterTypes.joinToString(",") { it.simpleName }
+            }
+        }.getOrElse { "unreadable: $it" })
         for ((i, params) in specs.withIndex()) {
             try {
                 val types = params.map { it::class.javaPrimitiveType ?: it::class.java }.toTypedArray()
@@ -122,8 +139,9 @@ class AapClient(private val ctx: Context, private val onEar: (a: Int, b: Int) ->
     private companion object {
         const val TAG = "AapClient"
         const val PSM = 0x1001
+        val HEADER = byteArrayOf(0x04, 0x00, 0x04, 0x00)
         val HANDSHAKE = byteArrayOf(0, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-        val SET_FEATURE_FLAGS = byteArrayOf(0x4D, 0x00, 0xD7.toByte(), 0, 0, 0, 0, 0, 0, 0)
-        val REQUEST_NOTIFICATIONS = byteArrayOf(0x0F, 0x00, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
+        val SET_FEATURE_FLAGS = HEADER + byteArrayOf(0x4D, 0x00, 0xD7.toByte(), 0, 0, 0, 0, 0, 0, 0)
+        val REQUEST_NOTIFICATIONS = HEADER + byteArrayOf(0x0F, 0x00, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
     }
 }

@@ -61,23 +61,44 @@ class AirPodsService : Service() {
     private var wasBothInEar = false
     private val aap = AapClient(this) { _, _ -> scope.launch { onEarChanged() } }
 
-    /** Both buds just went in: cap volume if freshly connected, then resume what the beep paused. */
+    private var wasAnyInEar = false
+    private var pausedByEar = false
+
+    private fun mediaKey(code: Int) {
+        val am = getSystemService(android.media.AudioManager::class.java)
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+    }
+
+    /**
+     * Ear detection: pause when both buds come out; when both are back in, cap the volume if the
+     * AirPods only just connected, then resume whatever we paused (the ear pause or the beep's
+     * pause). Never resumes while the loud beep is playing.
+     */
     private fun onEarChanged() {
+        if (EarState.a == -1) return
+        val any = EarState.anyInEar
         val both = EarState.bothInEar
+        val am = getSystemService(android.media.AudioManager::class.java)
+
+        if (!any && wasAnyInEar && !FindBeeper.active && am.isMusicActive) {
+            Log.d(TAG, "both buds out -> pause")
+            pausedByEar = true
+            mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+        }
         if (both && !wasBothInEar) {
             Log.d(TAG, "both buds in ear")
             if (SystemClock.elapsedRealtime() - lastConnectAt < JUST_CONNECTED_MS) {
                 VolumeGuard.capImmediately(this)
             }
-            // Never resume while the loud beep is playing; only resume what the beep paused.
-            if (FindBeeper.pausedByBeep && !FindBeeper.active) {
+            if ((pausedByEar || FindBeeper.pausedByBeep) && !FindBeeper.active) {
+                pausedByEar = false
                 FindBeeper.pausedByBeep = false
-                val am = getSystemService(android.media.AudioManager::class.java)
-                am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
-                am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
-                Log.d(TAG, "resumed media paused by beep")
+                mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+                Log.d(TAG, "resumed paused media")
             }
         }
+        wasAnyInEar = any
         wasBothInEar = both
     }
 
@@ -116,6 +137,7 @@ class AirPodsService : Service() {
                 Log.d(TAG, "ACL disconnected -> dismiss")
                 aap.stop()
                 wasBothInEar = false
+                wasAnyInEar = false
                 overlay.dismiss()
                 return
             }
