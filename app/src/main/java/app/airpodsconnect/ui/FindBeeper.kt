@@ -4,6 +4,8 @@ import android.content.Context
 import app.airpodsconnect.service.Prefs
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
+import android.view.KeyEvent
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
@@ -68,6 +70,7 @@ object FindBeeper {
             )
             .build()
         track.setPreferredDevice(bt)
+        var focus: AudioFocusRequest? = null
         val oldVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         var raised = false
         try {
@@ -79,6 +82,21 @@ object FindBeeper {
             if (routed != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && routed != AudioDeviceInfo.TYPE_BLE_HEADSET) {
                 return@withContext false
             }
+            // Route confirmed, so the beep will happen: stop anything else that is playing. Taking
+            // exclusive audio focus makes well-behaved apps pause, and the explicit media PAUSE key
+            // makes them stay paused (not auto-resume) after the beep ends.
+            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                .setOnAudioFocusChangeListener { }
+                .build()
+                .also { am.requestAudioFocus(it) }
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE))
             // Remember the real volume on disk first so it can be restored even if we get killed.
             Prefs.setBeepRestoreVolume(ctx, oldVolume)
             active = true
@@ -100,6 +118,7 @@ object FindBeeper {
                 Prefs.setBeepRestoreVolume(ctx, -1)
             }
             active = false
+            focus?.let { am.abandonAudioFocusRequest(it) }
         }
     }
 
