@@ -1,0 +1,26 @@
+# AirPods Connect
+
+Android app (Kotlin + Jetpack Compose) for using AirPods with a Pixel 9a.
+
+## What it does
+
+- Scans for Apple's BLE "proximity pairing" advertisements and shows **left / right / case battery**, charging state and signal strength.
+- Lists paired AirPods and whether they're currently connected (A2DP).
+- Shortcuts to the system Bluetooth settings for pairing / connecting.
+
+## Limitations
+
+- Android doesn't let third-party apps initiate an A2DP connection, so pairing and connecting happen in system Bluetooth settings; the app shows status.
+- Apple's advertisement format is undocumented. The decoder follows community reverse engineering (OpenPods / LibrePods); left/right assignment is best effort. Ear detection, noise-control and other features need Apple's private L2CAP protocol and aren't implemented.
+- AirPods only advertise battery when the case lid is open or the buds are in use.
+
+## Build
+
+Requires JDK 17+ (Android Studio's bundled JBR works) and the Android SDK.
+
+```bash
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Min SDK 31 (Android 12). Runtime permissions: `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`.
