@@ -63,6 +63,7 @@ class AirPodsService : Service() {
 
     private var wasAnyInEar = false
     private var pausedByEar = false
+    private var prevInCount = 0
 
     private fun mediaKey(code: Int) {
         val am = getSystemService(android.media.AudioManager::class.java)
@@ -81,7 +82,8 @@ class AirPodsService : Service() {
         val both = EarState.bothInEar
         val am = getSystemService(android.media.AudioManager::class.java)
 
-        if (!both && wasBothInEar && !FindBeeper.active && am.isMusicActive) {
+        val inCount = (if (EarState.a == 0) 1 else 0) + (if (EarState.b == 0) 1 else 0)
+        if (prevInCount > inCount && !FindBeeper.active && am.isMusicActive) {
             Log.d(TAG, "a bud removed -> pause")
             pausedByEar = true
             mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
@@ -98,6 +100,7 @@ class AirPodsService : Service() {
                 Log.d(TAG, "resumed paused media")
             }
         }
+        prevInCount = inCount
         wasAnyInEar = any
         wasBothInEar = both
     }
@@ -138,6 +141,7 @@ class AirPodsService : Service() {
                 aap.stop()
                 wasBothInEar = false
                 wasAnyInEar = false
+                prevInCount = 0
                 overlay.dismiss()
                 return
             }
