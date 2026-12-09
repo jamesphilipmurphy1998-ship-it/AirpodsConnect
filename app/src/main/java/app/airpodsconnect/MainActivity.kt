@@ -32,6 +32,14 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.Switch
+import androidx.compose.ui.Alignment
+import android.net.Uri
+import app.airpodsconnect.service.AirPodsService
+import app.airpodsconnect.service.Prefs
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -118,6 +126,7 @@ private fun AirPodsScreen(vm: AirPodsViewModel) {
                 }
 
                 else -> {
+                    PopupCard()
                     StatusCard(ui)
                     PairedCard(ui)
                     OutlinedButton(
@@ -131,6 +140,59 @@ private fun AirPodsScreen(vm: AirPodsViewModel) {
             }
 
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+@Composable
+private fun PopupCard() {
+    val ctx = LocalContext.current
+    var enabled by remember { mutableStateOf(Prefs.popupEnabled(ctx)) }
+    var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) overlayOk = Settings.canDrawOverlays(ctx)
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* service still works without it, notification is just hidden */ }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Popup when case opens", style = MaterialTheme.typography.titleMedium)
+                Switch(checked = enabled, onCheckedChange = { on ->
+                    enabled = on
+                    Prefs.setPopupEnabled(ctx, on)
+                    if (on) {
+                        if (ContextCompat.checkSelfPermission(
+                                ctx, Manifest.permission.POST_NOTIFICATIONS,
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        AirPodsService.start(ctx)
+                    } else AirPodsService.stop(ctx)
+                })
+            }
+            if (!overlayOk) {
+                Text(
+                    "Allow “Display over other apps” so the card can appear on top of any app. " +
+                        "Without it you get a notification instead.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedButton(onClick = {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")),
+                    )
+                }) { Text("Allow display over other apps") }
+            }
         }
     }
 }
