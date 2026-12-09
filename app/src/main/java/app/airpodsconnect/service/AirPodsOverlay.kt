@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
@@ -30,15 +31,26 @@ class AirPodsOverlay(private val context: Context) {
 
     val isShowing get() = view != null
 
-    fun show(state: AirPodsState, durationMs: Long = 7_000) {
-        dismiss()
+    private val current = mutableStateOf<AirPodsState?>(null)
+
+    /** Refresh the numbers on a card that is already visible. */
+    fun update(state: AirPodsState) {
+        if (view != null) current.value = state
+    }
+
+    fun show(state: AirPodsState, durationMs: Long = 15_000) {
+        if (view != null) {
+            current.value = state
+            return
+        }
+        current.value = state
         val owner = Owner().also { this.owner = it }
         val v = ComposeView(context).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
                 AppTheme {
-                    PodsPopup(state, Modifier.clickable { dismiss() })
+                    current.value?.let { PodsPopup(it, Modifier.clickable { dismiss() }) }
                 }
             }
         }

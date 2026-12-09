@@ -29,7 +29,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import app.airpodsconnect.ble.AirPodsModel
+import app.airpodsconnect.ble.PodBattery
 import kotlinx.coroutines.launch
 
 /**
@@ -45,24 +48,33 @@ class AirPodsService : Service() {
     private var lastPopup = 0L
     private var lastNotifUpdate = 0L
     private var latest: AirPodsState? = null
-    private var forcePopup = false
-
-    /** Fires the moment a paired AirPods connects (lid opened) - exact, no guessing. */
+    
+    /**
+     * Paired AirPods connecting = lid opened; disconnecting = lid closed. Exact and fast, so these
+     * drive the popup in and out; adverts fill in battery numbers and act as a fallback.
+     */
     private val aclReceiver = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
         override fun onReceive(c: Context, i: Intent) {
             val d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
             if (d.bondState != BluetoothDevice.BOND_BONDED || !isAirPodsName(d.name)) return
             val now = SystemClock.elapsedRealtime()
-            Log.d(TAG, "ACL connected: paired AirPods")
-            if (now - lastPopup < COOLDOWN_MS) return
-            val s = latest
-            if (s != null && now - s.seenAtMillis < RECENT_MS) {
-                lastPopup = now
-                showPopup(s)
-            } else {
-                forcePopup = true // show on the very next advert, which carries the battery data
+            if (i.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
+                Log.d(TAG, "ACL disconnected -> dismiss")
+                overlay.dismiss()
+                return
             }
+            Log.d(TAG, "ACL connected -> popup")
+            lastSeen = now
+            if (now - lastPopup < COOLDOWN_MS) return
+            lastPopup = now
+            // Show instantly with the last known battery (or dashes); live adverts update it.
+            val known = latest?.takeIf { now - it.seenAtMillis < 60_000 }
+            showPopup(known ?: AirPodsState(
+                address = d.address, model = AirPodsModel.UNKNOWN,
+                left = PodBattery(null, false), right = PodBattery(null, false),
+                case = PodBattery(null, false), rssi = 0, seenAtMillis = now,
+            ))
         }
     }
 
@@ -90,9 +102,13 @@ class AirPodsService : Service() {
         )
         if (scanJob == null) {
             registerReceiver(
-                aclReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED), Context.RECEIVER_EXPORTED,
+                aclReceiver, IntentFilter().apply {
+                    addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+                    addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                }, Context.RECEIVER_EXPORTED,
             )
             startScan()
+            startWatchdog()
         }
         return START_STICKY
     }
@@ -104,6 +120,18 @@ class AirPodsService : Service() {
             AirPodsScanner(adapter).scan()
                 .catch { stopSelf() }
                 .collect { onAirPods(it) }
+        }
+    }
+
+    /** If adverts stop while the card is up (lid closed), take it down quickly. */
+    private fun startWatchdog() {
+        scope.launch {
+            while (true) {
+                delay(500)
+                if (overlay.isShowing && SystemClock.elapsedRealtime() - lastSeen > SILENCE_MS) {
+                    overlay.dismiss()
+                }
+            }
         }
     }
 
@@ -122,8 +150,9 @@ class AirPodsService : Service() {
         }
 
         val close = s.rssi >= MIN_RSSI
-        if ((forcePopup || (close && wasQuiet)) && now - lastPopup > COOLDOWN_MS) {
-            forcePopup = false
+        if (overlay.isShowing) {
+            overlay.update(s)
+        } else if (close && wasQuiet && now - lastPopup > COOLDOWN_MS) {
             lastPopup = now
             showPopup(s)
         }
@@ -209,7 +238,7 @@ class AirPodsService : Service() {
         private const val POPUP_ID = 2
         private const val QUIET_MS = 3_000L    // no advert for this long => lid was closed
         private const val COOLDOWN_MS = 4_000L
-        private const val RECENT_MS = 5_000L
+        private const val SILENCE_MS = 6_000L
         private const val TAG = "AirPodsService"
         private const val MIN_RSSI = -65        // roughly "held next to the phone"
 
