@@ -51,6 +51,7 @@ class AirPodsService : Service() {
     private var latest: AirPodsState? = null
     private var lastLidOpen = false
     private var popupPending = false
+    private var lastConnectTry = 0L
     
     /**
      * Paired AirPods connecting = lid opened; disconnecting = lid closed. Exact and fast, so these
@@ -160,10 +161,12 @@ class AirPodsService : Service() {
         } else {
             // A lid-open episode wants exactly one popup; keep it pending until a close-enough
             // advert arrives (the first one can be a weak reading).
-            if (!lastLidOpen) {
-                popupPending = true
-                // Best effort: ask Android to connect the buds as audio when the lid opens.
-                AirPodsConnector.connect(this) { Log.d(TAG, "auto-connect on lid open: $it") }
+            if (!lastLidOpen) popupPending = true
+            // Adverts only arrive while the buds are NOT connected to us, so an open-lid advert
+            // means we should be connected but aren't: (re)request the connection, rate-limited.
+            if (now - lastConnectTry > CONNECT_RETRY_MS) {
+                lastConnectTry = now
+                AirPodsConnector.connect(this) { Log.d(TAG, "auto-connect (lid open, not connected): $it") }
             }
             lastLidOpen = true
             if (overlay.isShowing) {
@@ -260,6 +263,7 @@ class AirPodsService : Service() {
         private const val COOLDOWN_MS = 4_000L
         private const val SILENCE_MS = 6_000L
         private const val TAG = "AirPodsService"
+        private const val CONNECT_RETRY_MS = 8_000L
         private const val MIN_RSSI = -65        // roughly "held next to the phone"
 
         fun start(ctx: Context) =

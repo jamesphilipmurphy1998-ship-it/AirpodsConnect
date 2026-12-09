@@ -42,6 +42,30 @@ class AirPodsViewModel(app: Application) : AndroidViewModel(app) {
 
     private var scanJob: Job? = null
 
+    /** Keeps "connected" accurate: refresh whenever Bluetooth reports a connection change. */
+    private val connReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+            if (_state.value.permissionsGranted && _state.value.bluetoothEnabled) loadPaired()
+        }
+    }
+
+    init {
+        val f = android.content.IntentFilter().apply {
+            addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+        }
+        app.registerReceiver(connReceiver, f, android.content.Context.RECEIVER_EXPORTED)
+        // Safety net in case a broadcast is missed.
+        viewModelScope.launch {
+            while (true) {
+                delay(4_000)
+                if (_state.value.permissionsGranted && _state.value.bluetoothEnabled) loadPaired()
+            }
+        }
+    }
+
     fun onPermissionsResult(granted: Boolean) {
         _state.update { it.copy(permissionsGranted = granted) }
         if (granted) refresh()
@@ -120,6 +144,7 @@ class AirPodsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        runCatching { getApplication<Application>().unregisterReceiver(connReceiver) }
         scanJob?.cancel()
     }
 

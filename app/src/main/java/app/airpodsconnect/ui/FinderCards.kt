@@ -68,13 +68,12 @@ fun FinderCard(rssiRecent: List<Int>) {
 
 /** Loud locator tone through the buds (see [FindBeeper] for why it isn't a real Find My ring). */
 @Composable
-fun BeepCard() {
+fun BeepCard(connected: Boolean) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var playing by remember { mutableStateOf<BeepSide?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var confirm by remember { mutableStateOf<BeepSide?>(null) }
-    val connected = FindBeeper.bluetoothAudioConnected(ctx)
 
     confirm?.let { side ->
         AlertDialog(
@@ -136,12 +135,17 @@ fun BeepCard() {
 
 /** One-tap connect (best effort) plus the real Apple "Play Sound" via iCloud Find Devices. */
 @Composable
-fun ConnectAndFindMyCard() {
+fun ConnectAndFindMyCard(connected: Boolean) {
     val ctx = LocalContext.current
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Connect and ring", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (connected) "● Connected" else "○ Not connected",
+                style = MaterialTheme.typography.titleSmall,
+            )
             Button(
+                enabled = !connected,
                 onClick = {
                     AirPodsConnector.connect(ctx) { result ->
                         when (result) {
@@ -160,7 +164,7 @@ fun ConnectAndFindMyCard() {
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Connect AirPods") }
+            ) { Text(if (connected) "Connected" else "Connect AirPods") }
             Text(
                 "If your iPhone is nearby with Bluetooth on, it may grab the AirPods first. " +
                     "Turn its Bluetooth off, or switch the AirPods to this phone.",
