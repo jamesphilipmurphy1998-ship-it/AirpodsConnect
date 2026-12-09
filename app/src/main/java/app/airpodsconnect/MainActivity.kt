@@ -44,6 +44,7 @@ import app.airpodsconnect.service.AirPodsService
 import app.airpodsconnect.service.Prefs
 import app.airpodsconnect.ui.AppTheme
 import app.airpodsconnect.ui.BeepCard
+import app.airpodsconnect.ui.ConnectAndFindMyCard
 import app.airpodsconnect.ui.FinderCard
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -128,6 +129,7 @@ private fun AirPodsScreen(vm: AirPodsViewModel) {
 
                 else -> {
                     PopupCard()
+                    ConnectAndFindMyCard()
                     FinderCard(ui.rssiRecent)
                     BeepCard()
                     StatusCard(ui)

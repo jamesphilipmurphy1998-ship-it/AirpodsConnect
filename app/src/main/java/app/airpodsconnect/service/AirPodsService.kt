@@ -31,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import app.airpodsconnect.ble.AirPodsConnector
 import app.airpodsconnect.ble.AirPodsModel
 import app.airpodsconnect.ble.PodBattery
 import kotlinx.coroutines.launch
@@ -159,7 +160,11 @@ class AirPodsService : Service() {
         } else {
             // A lid-open episode wants exactly one popup; keep it pending until a close-enough
             // advert arrives (the first one can be a weak reading).
-            if (!lastLidOpen) popupPending = true
+            if (!lastLidOpen) {
+                popupPending = true
+                // Best effort: ask Android to connect the buds as audio when the lid opens.
+                AirPodsConnector.connect(this) { Log.d(TAG, "auto-connect on lid open: $it") }
+            }
             lastLidOpen = true
             if (overlay.isShowing) {
                 overlay.update(s)

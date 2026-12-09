@@ -1,5 +1,11 @@
 package app.airpodsconnect.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import app.airpodsconnect.ble.AirPodsConnector
+import app.airpodsconnect.ble.ConnectResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -114,6 +120,55 @@ fun BeepCard() {
             Text(
                 "The case can't be made to beep from Android: its chime is triggered through " +
                     "Apple's Find My network.",
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+/** One-tap connect (best effort) plus the real Apple "Play Sound" via iCloud Find Devices. */
+@Composable
+fun ConnectAndFindMyCard() {
+    val ctx = LocalContext.current
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Connect and ring", style = MaterialTheme.typography.titleMedium)
+            Button(
+                onClick = {
+                    AirPodsConnector.connect(ctx) { result ->
+                        when (result) {
+                            ConnectResult.REQUESTED ->
+                                Toast.makeText(ctx, "Connecting AirPods…", Toast.LENGTH_SHORT).show()
+                            ConnectResult.NOT_PAIRED ->
+                                Toast.makeText(ctx, "Pair the AirPods in Bluetooth settings first", Toast.LENGTH_LONG).show()
+                            ConnectResult.BLOCKED -> {
+                                Toast.makeText(
+                                    ctx, "Android won't let apps connect directly. Tap your AirPods here.",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                                ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Connect AirPods") }
+            Text(
+                "If your iPhone is nearby with Bluetooth on, it may grab the AirPods first. " +
+                    "Turn its Bluetooth off, or switch the AirPods to this phone.",
+                style = MaterialTheme.typography.labelMedium,
+            )
+            OutlinedButton(
+                onClick = {
+                    ctx.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.icloud.com/find")),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Ring with Apple Find My (icloud.com)") }
+            Text(
+                "Sign in with your Apple ID on Apple's page, pick your AirPods, then tap Play Sound. " +
+                    "This is Apple's real beep and can ring the case too.",
                 style = MaterialTheme.typography.labelMedium,
             )
         }
